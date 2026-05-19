@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Agent Ecosystem Explorer</title>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --text: #e0e0e8;
+    --text-dim: #888898;
+    --accent: #6c5ce7;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+  canvas {
+    display: block;
+    position: fixed;
+    top: 0; left: 0;
+  }
+  #ui {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    padding: 14px 28px;
+    background: rgba(18,18,26,0.85);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(108,92,231,0.25);
+    border-radius: 16px;
+    z-index: 10;
+  }
+  #ui label {
+    font-size: 13px;
+    color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  #ui input[type="range"] {
+    width: 140px;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .mode-btn {
+    padding: 6px 16px;
+    border-radius: 8px;
+    border: 1px solid rgba(108,92,231,0.3);
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.2s;
+    font-family: inherit;
+  }
+  .mode-btn:hover { border-color: var(--accent); color: var(--text); }
+  .mode-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  #info {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+    z-index: 10;
+    pointer-events: none;
+  }
+  #info h1 {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin-bottom: 4px;
+    background: linear-gradient(135deg, #6c5ce7, #a29bfe);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  #info p {
+    font-size: 12px;
+    color: var(--text-dim);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  #tooltip {
+    position: fixed;
+    padding: 10px 14px;
+    background: rgba(18,18,26,0.92);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(108,92,231,0.3);
+    border-radius: 10px;
+    font-size: 12px;
+    color: var(--text);
+    z-index: 20;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+    max-width: 240px;
+  }
+  #tooltip.visible { opacity: 1; }
+  #tooltip .agent-type {
+    font-weight: 600;
+    margin-bottom: 4px;
+    font-size: 13px;
+  }
+  #tooltip .agent-desc {
+    color: var(--text-dim);
+    line-height: 1.4;
+  }
+  #legend {
+    position: fixed;
+    top: 80px;
+    right: 20px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--text-dim);
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: rgba(18,18,26,0.6);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .legend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  #stats {
+    position: fixed;
+    top: 80px;
+    left: 20px;
+    z-index: 10;
+    font-size: 11px;
+    color: var(--text-dim);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 14px;
+    background: rgba(18,18,26,0.6);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-radius: 8px;
+    border: 1px solid rgba(108,92,231,0.15);
+  }
+</style>
+</head>
+<body>
+<div id="info">
+  <h1>AI Agent Ecosystem Explorer</h1>
+  <p>Interactive Agent Network Simulation</p>
+</div>
+<div id="legend"></div>
+<div id="stats"></div>
+<div id="tooltip"><div class="agent-type"></div><div class="agent-desc"></div></div>
+<canvas id="canvas"></canvas>
+<div id="ui">
+  <label>Chaos Level
+    <input type="range" id="chaos" min="0" max="100" value="30">
+  </label>
+  <button class="mode-btn active" data-mode="network">Network</button>
+  <button class="mode-btn" data-mode="memory">Memory</button>
+  <button class="mode-btn" data-mode="conversation">Conversation</button>
+</div>
+<script>
+// === CONFIGURATION ===
+const AGENT_TYPES = [
+  { name: 'Researcher', color: '#00cec9', icon: '🔍', desc: 'Searches & analyzes information', tasks: ['web_search', 'read_paper', 'summarize'] },
+  { name: 'Coder', color: '#a29bfe', icon: '💻', desc: 'Writes & debugs code', tasks: ['write_code', 'refactor', 'debug'] },
+  { name: 'Designer', color: '#fd79a8', icon: '🎨', desc: 'Creates visuals & layouts', tasks: ['generate_art', 'layout', 'prototype'] },
+  { name: 'Browser', color: '#fdcb6e', icon: '🌐', desc: 'Navigates web pages', tasks: ['scrape', 'extract', 'verify'] },
+  { name: 'Terminal', color: '#55efc4', icon: '⬛', desc: 'Executes shell commands', tasks: ['run_script', 'deploy', 'analyze'] },
+  { name: 'Manager', color: '#74b9ff', icon: '📋', desc: 'Delegates & coordinates tasks', tasks: ['plan', 'review', 'delegate'] },
+];
+
+// === SEEDED PRNG ===
+class SeededRNG {
+  constructor(seed) { this.seed = seed; }
+  next() {
+    this.seed = (this.seed * 1664525 + 1013904223) & 0xFFFFFFFF;
+    return (this.seed >>> 0) / 0xFFFFFFFF;
+  }
+  range(min, max) { return min + this.next() * (max - min); }
+}
+
+// === STATE ===
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let W, H, cx, cy;
+let chaosLevel = 0.3;
+let mode = 'network';
+let time = 0;
+let mouseX = -1000, mouseY = -1000;
+let hoveredAgent = null;
+let conversationParticles = [];
+let memoryOrbs = [];
+let stats = { agents: 0, connections: 0, messages: 0 };
+
+// === RESIZE ===
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  cx = W / 2;
+  cy = H / 2;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// === PARTICLES (background ambient) ===
+const ambientParticles = [];
+for (let i = 0; i < 80; i++) {
+  ambientParticles.push({
+    x: Math.random() * W,
+    y: Math.random() * H,
+    vx: (Math.random() - 0.5) * 0.2,
+    vy: (Math.random() - 0.5) * 0.2,
+    size: Math.random() * 2 + 0.5,
+    alpha: Math.random() * 0.15 + 0.03,
+  });
+}
+
+// === AGENT NODES ===
+const agents = [];
+const rng = new SeededRNG(42);
+const AGENT_COUNT = 24;
+
+function initAgents() {
+  const countPerType = Math.floor(AGENT_COUNT / AGENT_TYPES.length);
+  const remainder = AGENT_COUNT % AGENT_TYPES.length;
+  
+  let idx = 0;
+  for (let t = 0; t < AGENT_TYPES.length; t++) {
+    const count = countPerType + (t < remainder ? 1 : 0);
+    for (let i = 0; i < count; i++) {
+      const angle = (idx / AGENT_COUNT) * Math.PI * 2 + rng.range(-0.1, 0.1);
+      const radius = rng.range(100, 320);
+      const type = AGENT_TYPES[t];
+      agents.push({
+        x: cx + Math.cos(angle) * radius,
+        y: cy + Math.sin(angle) * radius,
+        vx: 0, vy: 0,
+        baseX: cx + Math.cos(angle) * radius,
+        baseY: cy + Math.sin(angle) * radius,
+        angle: angle,
+        radius: radius,
+        type: type,
+        size: 14 + rng.range(0, 4),
+        phase: rng.range(0, Math.PI * 2),
+        pulsePhase: rng.range(0, Math.PI * 2),
+        mood: rng.range(0, 1),
+        active: true,
+        connections: 0,
+        tasks: [...type.tasks],
+      });
+      idx++;
+    }
+  }
+}
+initAgents();
+
+// === CONNECTION LINES ===
+function getConnectionColor(agent1, agent2) {
+  const sameType = agent1.type === agent2.type;
+  if (sameType) return 'rgba(162,155,254,0.15)';
+  return 'rgba(108,92,231,0.08)';
+}
+
+// === MEMORY ORBS ===
+function initMemoryOrbs() {
+  for (let i = 0; i < 12; i++) {
+    memoryOrbs.push({
+      x: rng.range(100, W - 100),
+      y: rng.range(100, H - 100),
+      radius: rng.range(20, 60),
+      phase: rng.range(0, Math.PI * 2),
+      speed: rng.range(0.001, 0.003),
+      agent1: agents[Math.floor(rng.range(0, agents.length))],
+      agent2: agents[Math.floor(rng.range(0, agents.length))],
+      progress: rng.range(0, 1),
+    });
+  }
+}
+initMemoryOrbs();
+
+// === UI SETUP ===
+const legendEl = document.getElementById('legend');
+AGENT_TYPES.forEach(type => {
+  const item = document.createElement('div');
+  item.className = 'legend-item';
+  item.innerHTML = `<div class="legend-dot" style="background:${type.color}"></div>${type.name}`;
+  legendEl.appendChild(item);
+});
+
+const statsEl = document.getElementById('stats');
+const tooltip = document.getElementById('tooltip');
+const tooltipType = tooltip.querySelector('.agent-type');
+const tooltipDesc = tooltip.querySelector('.agent-desc');
+
+// === CHAOS SLIDER ===
+document.getElementById('chaos').addEventListener('input', (e) => {
+  chaosLevel = parseInt(e.target.value) / 100;
+});
+
+// === MODE BUTTONS ===
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    mode = btn.dataset.mode;
+  });
+});
+
+// === MOUSE / TOUCH ===
+canvas.addEventListener('mousemove', (e) => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+});
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  mouseX = e.touches[0].clientX;
+  mouseY = e.touches[0].clientY;
+}, { passive: false });
+canvas.addEventListener('mouseleave', () => { mouseX = -1000; mouseY = -1000; });
+
+// === DRAWING HELPERS ===
+function drawGlowCircle(x, y, r, color, glowSize) {
+  ctx.save();
+  ctx.shadowColor = color;
+  ctx.shadowBlur = glowSize || r;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawAgentNode(agent, alpha) {
+  const pulse = Math.sin(time * 2 + agent.pulsePhase) * 0.15;
+  const chaosBoost = chaosLevel * 0.3;
+  const r = agent.size * (1 + pulse + chaosBoost * 0.3);
+  
+  // Outer glow
+  ctx.save();
+  ctx.globalAlpha = alpha * (0.3 + chaosLevel * 0.2);
+  drawGlowCircle(agent.x, agent.y, r * 2.5, agent.type.color, r * 2);
+  ctx.restore();
+  
+  // Main node
+  ctx.beginPath();
+  ctx.arc(agent.x, agent.y, r, 0, Math.PI * 2);
+  ctx.fillStyle = agent.type.color;
+  ctx.globalAlpha = alpha;
+  ctx.fill();
+  
+  // Inner ring
+  ctx.beginPath();
+  ctx.arc(agent.x, agent.y, r * 0.6, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.fill();
+  
+  // Icon
+  ctx.globalAlpha = alpha;
+  ctx.font = `${r}px serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(agent.type.icon, agent.x, agent.y);
+  ctx.globalAlpha = 1;
+}
+
+function drawNetworkMode() {
+  // Ambient particles
+  ambientParticles.forEach(p => {
+    p.x += p.vx * (1 + chaosLevel * 5);
+    p.y += p.vy * (1 + chaosLevel * 5);
+    if (p.x < 0) p.x = W;
+    if (p.x > W) p.x = 0;
+    if (p.y < 0) p.y = H;
+    if (p.y > H) p.y = 0;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(108,92,231,${p.alpha})`;
+    ctx.fill();
+  });
+  
+  // Grid
+  ctx.save();
+  ctx.globalAlpha = 0.03;
+  ctx.strokeStyle = '#6c5ce7';
+  ctx.lineWidth = 0.5;
+  const gridSize = 80;
+  for (let x = 0; x < W; x += gridSize) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, H);
+    ctx.stroke();
+  }
+  for (let y = 0; y < H; y += gridSize) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+  
+  // Agent connections
+  const connectionThreshold = 200 + (1 - chaosLevel) * 100;
+  let connCount = 0;
+  for (let i = 0; i < agents.length; i++) {
+    for (let j = i + 1; j < agents.length; j++) {
+      const dx = agents[i].x - agents[j].x;
+      const dy = agents[i].y - agents[j].y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < connectionThreshold) {
+        const alpha = (1 - dist / connectionThreshold) * 0.25;
+        ctx.beginPath();
+        ctx.moveTo(agents[i].x, agents[i].y);
+        ctx.lineTo(agents[j].x, agents[j].y);
+        
+        // Animated dash
+        ctx.setLineDash([4, 8]);
+        ctx.lineDashOffset = -time * 20;
+        ctx.strokeStyle = `rgba(108,92,231,${alpha})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        
+        connCount++;
+        agents[i].connections++;
+        agents[j].connections++;
+        
+        // Data flow particles on connections
+        if (chaosLevel > 0.2 && dist < connectionThreshold * 0.6) {
+          const flowPhase = (time * chaosLevel * 3 + i * 0.1 + j * 0.05) % 1;
+          const px = agents[i].x + (agents[j].x - agents[i].x) * flowPhase;
+          const py = agents[i].y + (agents[j].y - agents[i].y) * flowPhase;
+          ctx.beginPath();
+          ctx.arc(px, py, 2, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(108,92,231,${alpha * 2})`;
+          ctx.fill();
+        }
+      }
+    }
+  }
+  
+  // Central hub (Manager cluster)
+  const hubR = 60 + Math.sin(time * 0.5) * 5;
+  const hubGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, hubR);
+  hubGrad.addColorStop(0, 'rgba(116,185,255,0.15)');
+  hubGrad.addColorStop(0.5, 'rgba(116,185,255,0.05)');
+  hubGrad.addColorStop(1, 'rgba(116,185,255,0)');
+  ctx.beginPath();
+  ctx.arc(cx, cy, hubR, 0, Math.PI * 2);
+  ctx.fillStyle = hubGrad;
+  ctx.fill();
+  
+  ctx.globalAlpha = 0.2 + chaosLevel * 0.1;
+  ctx.font = '14px Plus Jakarta Sans, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#74b9ff';
+  ctx.fillText('AGENTS', cx, cy);
+  ctx.globalAlpha = 1;
+  
+  // Draw agents (back to front)
+  agents.forEach(a => drawAgentNode(a, hoveredAgent === a ? 1 : 0.85));
+  
+  // Highlight hovered
+  if (hoveredAgent) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(hoveredAgent.x, hoveredAgent.y, hoveredAgent.size * 3, 0, Math.PI * 2);
+    ctx.strokeStyle = hoveredAgent.type.color;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.4 + Math.sin(time * 5) * 0.2;
+    ctx.stroke();
+    ctx.restore();
+    
+    // Show connections of hovered
+    agents.forEach(a => {
+      if (a !== hoveredAgent) {
+        const dx = hoveredAgent.x - a.x;
+        const dy = hoveredAgent.y - a.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < connectionThreshold) {
+          ctx.beginPath();
+          ctx.moveTo(hoveredAgent.x, hoveredAgent.y);
+          ctx.lineTo(a.x, a.y);
+          ctx.strokeStyle = hoveredAgent.type.color;
+          ctx.lineWidth = 2;
+          ctx.globalAlpha = 0.4;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+      }
+    });
+  }
+}
+
+function drawMemoryMode() {
+  // Background
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, W, H);
+  
+  // Memory orbs with animated connections
+  memoryOrbs.forEach(orb => {
+    const a1 = orb.agent1, a2 = orb.agent2;
+    const mx = (a1.x + a2.x) / 2;
+    const my = (a1.y + a2.y) / 2;
+    
+    const pulse = Math.sin(time * 0.5 + orb.phase) * 0.3 + 0.7;
+    
+    // Connection path
+    ctx.save();
+    ctx.globalAlpha = 0.3 * pulse;
+    ctx.beginPath();
+    ctx.moveTo(a1.x, a1.y);
+    const cpx = (a1.x + a2.x) / 2 + Math.sin(time * 0.3 + orb.phase) * 50;
+    const cpy = (a1.y + a2.y) / 2 + Math.cos(time * 0.3 + orb.phase) * 50;
+    ctx.quadraticCurveTo(cpx, cpy, a2.x, a2.y);
+    ctx.strokeStyle = '#6c5ce7';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+    
+    // Memory orb at midpoint
+    const orbR = orb.radius * (0.7 + pulse * 0.3);
+    const orbGrad = ctx.createRadialGradient(mx, my, 0, mx, my, orbR);
+    orbGrad.addColorStop(0, `rgba(108,92,231,${0.3 * pulse})`);
+    orbGrad.addColorStop(0.5, `rgba(108,92,231,${0.1 * pulse})`);
+    orbGrad.addColorStop(1, `rgba(108,92,231,0)`);
+    ctx.beginPath();
+    ctx.arc(mx, my, orbR, 0, Math.PI * 2);
+    ctx.fillStyle = orbGrad;
+    ctx.fill();
+    
+    // Floating memory tokens
+    for (let i = 0; i < 3; i++) {
+      const tPhase = (time * 0.1 + orb.phase + i * 0.33) % 1;
+      const tx = a1.x + (a2.x - a1.x) * tPhase + Math.sin(time + i) * 5;
+      const ty = a1.y + (a2.y - a1.y) * tPhase + Math.cos(time + i) * 5;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 1.5, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(162,155,254,${0.5 * pulse})`;
+      ctx.fill();
+    }
+  });
+  
+  // Draw agents
+  agents.forEach(a => drawAgentNode(a, 0.85));
+  
+  // Labels
+  ctx.font = '11px Plus Jakarta Sans, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(136,136,152,0.5)';
+  ctx.fillText('MEMORY FLOW between agents', cx, H - 80);
+}
+
+function drawConversationMode() {
+  // Background
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, W, H);
+  
+  // Simulate conversation bubbles
+  if (Math.random() < chaosLevel * 0.05) {
+    const i = Math.floor(Math.random() * agents.length);
+    const j = Math.floor(Math.random() * agents.length);
+    if (i !== j && i < agents.length && j < agents.length) {
+      conversationParticles.push({
+        x1: agents[i].x, y1: agents[i].y,
+        x2: agents[j].x, y2: agents[j].y,
+        progress: 0,
+        speed: 0.01 + chaosLevel * 0.03,
+        type: [agents[i].type, agents[j].type],
+        size: 12,
+      });
+    }
+  }
+  
+  // Draw conversation particles
+  conversationParticles = conversationParticles.filter(p => p.progress < 1);
+  conversationParticles.forEach(p => {
+    p.progress += p.speed;
+    const t = Math.min(p.progress, 1);
+    const x = p.x1 + (p.x2 - p.x1) * t;
+    const y = p.y1 + (p.y2 - p.y1) * t;
+    
+    // Speech bubble trail
+    const trailLen = 0.08;
+    const tt = Math.max(0, t - trailLen);
+    const tx = p.x1 + (p.x2 - p.x1) * tt;
+    const ty = p.y1 + (p.y2 - p.y1) * tt;
+    
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(x, y);
+    ctx.strokeStyle = p.type[0].color;
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = (1 - p.progress) * 0.4;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    
+    // Message icon
+    const iconSize = p.size * (1 - p.progress * 0.5);
+    ctx.font = `${iconSize * 2}px serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.globalAlpha = (1 - p.progress) * 0.7;
+    ctx.fillText('💬', x, y);
+    ctx.globalAlpha = 1;
+  });
+  
+  // Remove old particles
+  if (conversationParticles.length > 200) {
+    conversationParticles = conversationParticles.slice(-100);
+  }
+  
+  // Draw agents
+  agents.forEach(a => drawAgentNode(a, 0.9));
+  
+  // Labels
+  ctx.font = '11px Plus Jakarta Sans, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(136,136,152,0.5)';
+  ctx.fillText('AGENT CONVERSATION FLOW', cx, H - 80);
+}
+
+// === HOVER DETECTION ===
+function updateHover() {
+  hoveredAgent = null;
+  tooltip.classList.remove('visible');
+  
+  for (const agent of agents) {
+    const dx = mouseX - agent.x;
+    const dy = mouseY - agent.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < agent.size * 2) {
+      hoveredAgent = agent;
+      tooltipType.textContent = `${agent.type.icon} ${agent.type.name}`;
+      tooltipType.style.color = agent.type.color;
+      tooltipDesc.textContent = agent.type.desc;
+      tooltip.style.left = (mouseX + 16) + 'px';
+      tooltip.style.top = (mouseY - 10) + 'px';
+      tooltip.classList.add('visible');
+      break;
+    }
+  }
+}
+
+// === STATISTICS ===
+function updateStats() {
+  const totalConns = agents.reduce((sum, a) => sum + a.connections, 0);
+  statsEl.innerHTML = `
+    <div>Agents: ${agents.length}</div>
+    <div>Active Connections: ${Math.floor(totalConns / 2)}</div>
+    <div>Messages Sent: ${conversationParticles.length}</div>
+    <div>Chaos Level: ${Math.round(chaosLevel * 100)}%</div>
+  `;
+  // Reset per-agent connections
+  agents.forEach(a => a.connections = 0);
+}
+
+// === MAIN LOOP ===
+function animate() {
+  time += 0.016;
+  
+  // Update agent positions (orbital motion with chaos)
+  agents.forEach(a => {
+    const chaosRadius = chaosLevel * 80;
+    const wobbleSpeed = 0.5 + chaosLevel * 2;
+    const wobbleAmp = chaosLevel * 15;
+    
+    const targetX = a.baseX + Math.sin(time * wobbleSpeed + a.phase) * wobbleAmp;
+    const targetY = a.baseY + Math.cos(time * wobbleSpeed * 0.7 + a.phase) * wobbleAmp;
+    
+    a.x += (targetX - a.x) * 0.05;
+    a.y += (targetY - a.y) * 0.05;
+  });
+  
+  // Clear
+  ctx.clearRect(0, 0, W, H);
+  
+  // Draw based on mode
+  if (mode === 'network') drawNetworkMode();
+  else if (mode === 'memory') drawMemoryMode();
+  else if (mode === 'conversation') drawConversationMode();
+  
+  // Update hover & stats periodically
+  updateHover();
+  if (Math.floor(time * 60) % 180 === 0) updateStats();
+  
+  requestAnimationFrame(animate);
+}
+
+animate();
+
+// === KEYBOARD SHORTCUTS ===
+document.addEventListener('keydown', (e) => {
+  if (e.key === '1') { mode = 'network'; document.querySelectorAll('.mode-btn')[0].classList.add('active'); document.querySelectorAll('.mode-btn')[1].classList.remove('active'); document.querySelectorAll('.mode-btn')[2].classList.remove('active'); }
+  if (e.key === '2') { mode = 'memory'; document.querySelectorAll('.mode-btn')[1].classList.add('active'); document.querySelectorAll('.mode-btn')[0].classList.remove('active'); document.querySelectorAll('.mode-btn')[2].classList.remove('active'); }
+  if (e.key === '3') { mode = 'conversation'; document.querySelectorAll('.mode-btn')[2].classList.add('active'); document.querySelectorAll('.mode-btn')[0].classList.remove('active'); document.querySelectorAll('.mode-btn')[1].classList.remove('active'); }
+});
+</script>
+</body>
+</html>
